@@ -1,0 +1,11 @@
+torch>=2.5
+
+einops
+fire
+huggingface_hub
+jaxtyping
+numpy
+safetensors
+tqdm
+wandb
+webdataset
