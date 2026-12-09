@@ -11,6 +11,8 @@ Flow-time convention: ``tau = 0`` is noise, ``tau = 1`` is clean data
 (``z_tau = (1 - tau) * eps + tau * x``), matching the paper.
 """
 
+from pathlib import Path
+
 import torch
 import torch.nn.functional as F
 from einops import rearrange, repeat
@@ -389,25 +391,65 @@ class MotionTokenizer(nn.Module):
 # ----------------------------------------------------------------------------------------------
 
 # Latent-space configurations of the two video backbones used in the paper.
-#   LTX-2:     128 channels, per-channel normalized VAE latents, 1x1 patches.
-#   CogVideoX: 16 channels, VAE latents multiplied by the VAE scaling factor (0.7), 2x2 patches.
-#              The decoder loss is restricted to a 52x74 center crop of the 60x90 latent grid.
+#   LTX-2:     128 channels, per-channel normalized VAE latents, 1x1 patches. The released encoder
+#              is noise-level conditioned (Stage I-B, ``t_x0`` = the backbone's sigma, 0 = clean).
+#   CogVideoX: 16 channels, VAE latents x vae.config.scaling_factor (as fed to the transformer),
+#              2x2 patches. The decoder loss is restricted to a 52x74 center crop of the 60x90 grid.
+#              The released encoder is not noise-level conditioned.
 BACKBONES = {
     "ltx2": dict(
-        in_features=128, encoder_patch_size=(1, 1, 1), decoder_patch_size=(1, 1), target_center_crop_size=None
+        in_features=128,
+        encoder_patch_size=(1, 1, 1),
+        decoder_patch_size=(1, 1),
+        target_center_crop_size=None,
+        encoder_x0_cond=True,
     ),
     "cogvideox": dict(
-        in_features=16, encoder_patch_size=(1, 2, 2), decoder_patch_size=(2, 2), target_center_crop_size=(52, 74)
+        in_features=16,
+        encoder_patch_size=(1, 2, 2),
+        decoder_patch_size=(2, 2),
+        target_center_crop_size=(52, 74),
+        encoder_x0_cond=False,
     ),
 }
-COGVIDEOX_LATENT_SCALING_FACTOR = 0.7
 
 
-def build_motion_encoder(backbone: str = "ltx2", x0_cond: bool = True, **kwargs) -> MotionEncoder:
+def build_motion_encoder(backbone: str = "ltx2", x0_cond: bool | None = None, **kwargs) -> MotionEncoder:
+    """Motion encoder for ``backbone``; ``x0_cond`` defaults to the released encoder's setting."""
     cfg = BACKBONES[backbone]
     return MotionEncoder(
-        in_features=cfg["in_features"], patch_size=cfg["encoder_patch_size"], x0_cond=x0_cond, **kwargs
+        in_features=cfg["in_features"],
+        patch_size=cfg["encoder_patch_size"],
+        x0_cond=cfg["encoder_x0_cond"] if x0_cond is None else x0_cond,
+        **kwargs,
     )
+
+
+def load_state_dict_file(path: str | Path) -> dict[str, torch.Tensor]:
+    """Load a ``.safetensors`` file or a training checkpoint (uses its ``"ema"`` weights if present)."""
+    path = Path(path)
+    if path.suffix == ".safetensors":
+        from safetensors.torch import load_file
+
+        return load_file(path)
+    ckpt = torch.load(path, map_location="cpu", weights_only=False)
+    for key in ("ema", "state_dict", "model"):
+        if isinstance(ckpt, dict) and isinstance(ckpt.get(key), dict):
+            ckpt = ckpt[key]
+            break
+    return {k: v for k, v in ckpt.items() if torch.is_tensor(v)}
+
+
+def load_motion_encoder(path: str | Path, backbone: str = "ltx2", x0_cond: bool | None = None) -> MotionEncoder:
+    """Frozen motion encoder from an encoder or full tokenizer checkpoint."""
+    state_dict = load_state_dict_file(path)
+    if any(k.startswith("encoder.") for k in state_dict):
+        state_dict = {k.removeprefix("encoder."): v for k, v in state_dict.items() if k.startswith("encoder.")}
+    if x0_cond is None:
+        x0_cond = any(k.startswith("flow_time_emb.") for k in state_dict)
+    encoder = build_motion_encoder(backbone, x0_cond=x0_cond)
+    encoder.load_state_dict(state_dict)
+    return encoder.eval().requires_grad_(False)
 
 
 def build_motion_tokenizer(

@@ -24,7 +24,7 @@ from torch.nn.parallel import DistributedDataParallel as DDP
 from tqdm.auto import tqdm
 
 from lma.data import LatentClipDataset, make_loader
-from lma.model import COGVIDEOX_LATENT_SCALING_FACTOR, MotionTokenizer, build_motion_tokenizer
+from lma.model import MotionTokenizer, build_motion_tokenizer
 
 
 @torch.no_grad()
@@ -138,7 +138,6 @@ def train(
         train_shards,
         clip_length=clip_length,
         with_x0=stage == "b",
-        scale=COGVIDEOX_LATENT_SCALING_FACTOR if backbone == "cogvideox" else 1.0,
     )
     loader = make_loader(dataset, batch_size=local_batch_size, num_workers=num_workers)
 

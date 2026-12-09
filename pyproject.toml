@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lma"
+version = "0.1.0"
+description = "Latent Motion Alignment for Video Diffusion: motion tokenizer and motion alignment loss"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = ["torch>=2.5", "einops", "jaxtyping", "safetensors", "huggingface_hub"]
+
+[project.optional-dependencies]
+train = ["fire", "numpy", "tqdm", "wandb", "webdataset"]
+cogvideox = [
+    "accelerate>=1.2",
+    "av",
+    "diffusers>=0.32",
+    "imageio",
+    "imageio-ffmpeg",
+    "peft>=0.14",
+    "sentencepiece",
+    "torchvision",
+    "transformers>=4.46",
+    "webdataset",
+]
+
+[project.urls]
+Homepage = "https://compvis.github.io/latent-motion-alignment"
+Repository = "https://github.com/CompVis/latent-motion-alignment"
+
+[tool.setuptools]
+packages = ["lma"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+ignore = ["F722"]  # jaxtyping shape annotations

@@ -23,20 +23,20 @@ def _load_state_dict(kind: str, backbone: str) -> dict:
 
 
 def lma_motion_encoder(backbone: Literal["ltx2", "cogvideox"] = "ltx2", pretrained: bool = True):
-    """Frozen-ready Stage I-B motion encoder (noise-level conditioned) for the motion alignment loss."""
+    """Frozen motion encoder for the motion alignment loss (see the README for its input)."""
     from lma.model import build_motion_encoder
 
-    model = build_motion_encoder(backbone, x0_cond=True)
+    model = build_motion_encoder(backbone)
     if pretrained:
         model.load_state_dict(_load_state_dict("encoder", backbone))
     return model.eval().requires_grad_(False)
 
 
 def lma_motion_tokenizer(backbone: Literal["ltx2", "cogvideox"] = "ltx2", pretrained: bool = True, **kwargs):
-    """Stage I-B encoder + transition decoder, e.g. for reconstructing clips from motion tokens."""
-    from lma.model import build_motion_tokenizer
+    """Motion encoder + transition decoder, e.g. for reconstructing clips from motion tokens."""
+    from lma.model import BACKBONES, build_motion_tokenizer
 
-    model = build_motion_tokenizer(backbone, x0_cond=True, **kwargs)
+    model = build_motion_tokenizer(backbone, x0_cond=BACKBONES[backbone]["encoder_x0_cond"], **kwargs)
     if pretrained:
         model.load_state_dict(_load_state_dict("tokenizer", backbone))
     return model.eval()

@@ -38,7 +38,7 @@ import torch
 
 repo = "CompVis/latent-motion-alignment"
 
-# Frozen, noise-level conditioned motion encoder (Stage I-B) for the alignment loss
+# Frozen motion encoder for the alignment loss
 encoder = torch.hub.load(repo, "lma_motion_encoder", backbone="ltx2")  # or "cogvideox"
 
 # Encoder + transition decoder, e.g. to re-generate a clip from its motion tokens
@@ -47,12 +47,14 @@ tokenizer = torch.hub.load(repo, "lma_motion_tokenizer", backbone="ltx2")
 
 All models take channel-last latent videos `[B, T, H, W, C]` in the latent space of the respective backbone and return one token per adjacent frame pair, `[B, T - 1, 128]`:
 
-| Backbone  | Latent channels | Latent preprocessing                                   |
-|-----------|-----------------|--------------------------------------------------------|
-| LTX-2     | 128             | per-channel normalized VAE latents (as used by LTX-2)  |
-| CogVideoX | 16              | VAE latents × VAE scaling factor (`0.7`)               |
+| Backbone  | Latent channels | Expected input                                                     |
+|-----------|-----------------|--------------------------------------------------------------------|
+| LTX-2     | 128             | per-channel normalized VAE latents, as fed to the LTX-2 transformer |
+| CogVideoX | 16              | VAE latents × `vae.config.scaling_factor`, as fed to the CogVideoX transformer |
 
-The encoder's noise-level input `t_x0` follows the backbone's native convention, where `0` means clean (LTX-2: `sigma ∈ [0, 1]`; CogVideoX: DDPM timestep `∈ [0, 1000)`). Use zeros for clean latents.
+In both cases, pass exactly the latents the video transformer operates on.
+
+The released LTX-2 encoder is noise-level conditioned (Stage I-B): its input `t_x0` is the LTX-2 noise level `sigma ∈ [0, 1]` of the prediction, `0` for clean latents. The released CogVideoX encoder is not noise-level conditioned and ignores `t_x0`.
 
 ```python
 x = ...                                        # [B, T, H, W, C] clean latents
@@ -61,6 +63,8 @@ tokens = encoder(x, t_x0=torch.zeros(len(x)))  # [B, T - 1, 128]
 # Long clips: chunked with one frame of overlap, identical result
 tokens = encoder.encode_long_video(x, t_x0=torch.zeros(len(x)), pairs_per_chunk=8)
 ```
+
+Local checkpoints load with `lma.load_motion_encoder(path, backbone)`.
 
 ### 🎯 Motion Alignment Loss
 
@@ -74,7 +78,7 @@ align = MotionAlignmentLoss(encoder)          # frozen, stays in eval mode
 v_pred = backbone(z, tau, ...)
 x_pred = z + (1 - tau) * v_pred               # one-step clean-latent prediction
 loss_video = (v_pred - (x - eps)).square().mean()
-loss_align = align(x_pred, x, t_x0=sigma).mean()  # sigma: noise level in the backbone's convention
+loss_align = align(x_pred, x, t_x0=1 - tau).mean()  # noise level, 0 = clean
 loss = loss_video + lambda_align * loss_align       # lambda_align = 8 (LTX-2), 4 (CogVideoX)
 ```
 
@@ -88,7 +92,7 @@ cd latent-motion-alignment
 
 conda create -n lma python=3.11 -y
 conda activate lma
-pip install -r requirements.txt
+pip install -e ".[train]"            # Stage I; add ",cogvideox" for the CogVideoX Stage II scripts
 ```
 
 ## 🔧 Training the Motion Tokenizer (Stage I)
@@ -97,13 +101,15 @@ pip install -r requirements.txt
 
 ```python
 {
-    "latents": Tensor[C, T, H, W],   # VAE latents of the clip
+    "latents": Tensor[C, T, H, W],   # latents of the clip, in the backbone's transformer input space (see table above)
     "x0_pred": Tensor[C, T, H, W],   # Stage I-B only: one-step clean prediction of the frozen backbone
     "x0_timestep": scalar Tensor,    # Stage I-B only: noise level used for x0_pred (0 = clean)
 }
 ```
 
 For Stage I-B, noise the clean latents at a noise level drawn from the backbone's native training schedule, run the frozen backbone once, and store its one-step clean-latent prediction together with that noise level. We trained on Pexels and Koala-36M clips, filtered for strong motion (top 10% RAFT flow magnitude) and aesthetic score > 4.5.
+
+For CogVideoX, [`stage2/cogvideox/prepare_latents.py`](stage2/cogvideox/prepare_latents.py) writes shards in exactly this format from a list of videos and captions (`--x0_model zai-org/CogVideoX-5b` adds the Stage I-B predictions; the shards also carry the T5 prompt embeddings used in Stage II). For LTX-2, encode clips with the VAE of the [LTX-2 trainer](https://github.com/Lightricks/LTX-2/tree/main/packages/ltx-trainer).
 
 **Stage I-A** trains encoder and transition decoder on clean latent pairs:
 
@@ -128,16 +134,47 @@ Training can be resumed with `--load_checkpoint`. All arguments in [`scripts/tra
 
 ## 🎬 Fine-tuning Video Diffusion Models (Stage II)
 
-*Coming soon.* We will release the Stage II integration for
+Both integrations train a LoRA on mixed text-to-video and text+image-to-video data (the first frame is used as conditioning for half of the samples) with the frozen motion encoder.
 
-- **LTX-2**: a training strategy for the official LTX-2 trainer (LoRA rank 256, 15k steps, `λ_align = 8`).
-- **CogVideoX-5b-I2V**: a LoRA fine-tuning script based on `diffusers` (LoRA rank 128, 8.5k steps, `λ_align = 4`).
+### LTX-2
+
+[`stage2/ltx2/motion_alignment`](stage2/ltx2/motion_alignment) is a training strategy for the official [LTX-2 trainer](https://github.com/Lightricks/LTX-2/tree/main/packages/ltx-trainer). It extends the trainer's `flexible` strategy (data, conditioning, LoRA, validation and checkpointing are unchanged) with the motion alignment loss. Install it by copying the folder into the trainer, which registers strategies automatically:
+
+```bash
+git clone https://github.com/Lightricks/LTX-2.git && cd LTX-2 && uv sync
+uv pip install -e /path/to/latent-motion-alignment
+cp -r /path/to/latent-motion-alignment/stage2/ltx2/motion_alignment \
+  packages/ltx-trainer/src/ltx_trainer/training_strategies/
+```
+
+Preprocess your videos with the trainer's own tools, fill in the paths in [`stage2/ltx2/ti2v_lma_lora.yaml`](stage2/ltx2/ti2v_lma_lora.yaml) (LoRA rank 256, 15k steps, `λ_align = 8`, loss weighted by `1 - σ`), and train as described in the LTX-2 trainer docs with that config. The resulting LoRA is used with the standard LTX-2 inference pipelines. We used the LTX-2 (19B, dev) checkpoint; the motion encoder is trained on its VAE latents.
+
+### CogVideoX
+
+[`stage2/cogvideox`](stage2/cogvideox) fine-tunes CogVideoX-5B-I2V with `diffusers` (LoRA rank 128, 8.5k steps, `λ_align = 4`). Image conditioning is dropped for half of the samples, so one LoRA serves both text-to-video and text+image-to-video.
+
+```bash
+pip install -e ".[cogvideox]"
+
+# 1. latents + prompt embeddings (49 frames at 12 fps, 480x720)
+python stage2/cogvideox/prepare_latents.py --index videos.csv --output "data/cogvideox/shard-%06d.tar"
+
+# 2. LoRA training with the motion alignment loss
+accelerate launch stage2/cogvideox/train_lora.py \
+  --train_shards "data/cogvideox/*.tar" \
+  --motion_encoder /path/to/motion_encoder_cogvideox.safetensors \
+  --gradient_checkpointing --output_dir outputs/cogvideox_lma_lora
+
+# 3. sampling: with --image for text+image-to-video, without for text-to-video
+python stage2/cogvideox/sample.py --lora outputs/cogvideox_lma_lora \
+  --prompt "A skateboarder performs a kickflip down a flight of stairs." [--image first_frame.png]
+```
 
 ## 🗂️ Repository Layout
 
 ```text
 lma/
-  model.py     # motion encoder, transition decoder, Stage I objective, presets
+  model.py     # motion encoder, transition decoder, Stage I objective, presets, checkpoint loading
   loss.py      # motion alignment loss (Stage II)
   layers.py    # transformer building blocks (axial RoPE, AdaRMSNorm, ...)
   data.py      # webdataset loader for pre-encoded latents
@@ -145,8 +182,11 @@ lma/
 scripts/
   train.py     # Stage I-A / I-B training
 
+stage2/
+  ltx2/        # motion_alignment strategy for the LTX-2 trainer + config
+  cogvideox/   # latent preprocessing, LoRA training and sampling for CogVideoX-5B-I2V
+
 hubconf.py     # Torch Hub entry points
-requirements.txt
 ```
 
 ## ⚙️ How It Works
@@ -158,6 +198,10 @@ requirements.txt
 **Stage I-B** freezes `D` and adapts `E` to one-step clean-latent predictions `x̂(τ)` of a frozen video backbone, conditioning it on the backbone noise level `τ`. The decoder still reconstructs the clean transition, so tokens of noisy predictions stay in the clean motion space.
 
 **Stage II** freezes `E` and fine-tunes the video backbone with an additional loss between the motion tokens of its one-step predictions and those of the clean video.
+
+## 📄 License
+
+The code is released under the [MIT License](LICENSE), except [`stage2/cogvideox/train_lora.py`](stage2/cogvideox/train_lora.py), which is derived from a `diffusers` example and licensed under Apache 2.0. Weights fine-tuned from a video backbone, and their use, are subject to that backbone's license ([LTX-2 Community License](https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2), [CogVideoX License](https://huggingface.co/zai-org/CogVideoX-5b-I2V/blob/main/LICENSE)).
 
 ## 🎓 Citation
 

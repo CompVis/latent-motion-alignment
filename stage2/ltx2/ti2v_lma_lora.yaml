@@ -1,0 +1,94 @@
+# Stage II on LTX-2: text/image-to-video LoRA fine-tuning with the motion alignment loss.
+# Adapted from configs/i2v_lora.yaml of the LTX-2 trainer (Apache-2.0); see the upstream config
+# and docs/configuration-reference.md for every field. Paths marked "path/to" must be filled in.
+
+training_strategy:
+  name: "motion_alignment"
+
+  # --- motion alignment (this repository) ---
+  motion_encoder_path: "path/to/motion_encoder_ltx2.safetensors"
+  motion_loss_weight: 8.0
+  motion_loss_sigma_weighting: true
+  motion_loss_distance: "l2"
+
+  # --- everything below is the upstream `flexible` strategy ---
+  model:
+    model_path: "path/to/ltx-2-19b-dev.safetensors"
+    text_encoder_path: "path/to/gemma-text-encoder"
+    load_text_encoder_in_8bit: false
+
+  training_mode: "lora"
+  lora:
+    rank: 256
+    alpha: 256
+    dropout: 0.0
+    target_modules:
+      - "attn1.to_k"
+      - "attn1.to_q"
+      - "attn1.to_v"
+      - "attn1.to_out.0"
+      - "attn2.to_k"
+      - "attn2.to_q"
+      - "attn2.to_v"
+      - "attn2.to_out.0"
+      - "ff.net.0.proj"
+      - "ff.net.2"
+
+  data:
+    preprocessed_data_root: "path/to/preprocessed/data"
+    dataset_file: "path/to/dataset.json"
+    num_dataloader_workers: 8
+    resolution_buckets:
+      - [768, 448, 89]
+
+  # Video only. Half of the samples are first-frame conditioned (image-to-video), half are text-to-video.
+  video:
+    is_generated: true
+    latents_dir: "latents"
+    conditions:
+      - type: first_frame
+        probability: 0.5
+
+  optimizer:
+    learning_rate: 1e-4
+    optimizer_type: "adamw"
+    scheduler_type: "constant"
+    scheduler_params: {}
+    gradient_checkpointing: true
+
+  timestep_sampling:
+    timestep_sampling_mode: "shifted_logit_normal"
+    timestep_sampling_params: {}
+
+  validation:
+    samples: []  # add {prompt: ..., conditions: [{type: first_frame, image_or_video: ...}]} entries
+    negative_prompt: "worst quality, inconsistent motion, blurry, jittery, distorted"
+    video_dims: [768, 448, 89]
+    frame_rate: 25.0
+    seed: 42
+    inference_steps: 50
+    video_cfg_scale: 4.0
+    generate_audio: false
+
+optimization:
+  steps: 15000
+  batch_size: 1
+  gradient_accumulation_steps: 1
+  max_grad_norm: 1.0
+  mixed_precision_mode: "bf16"
+
+validation:
+  interval: null  # e.g. 2500 once validation samples are set
+  skip_initial_validation: true
+
+checkpoints:
+  interval: 2500
+  keep_last_n: -1
+  precision: "bfloat16"
+
+wandb:
+  enabled: false
+  project: "ltx-2-lma"
+
+seed: 42
+output_dir: "outputs/ltx2_ti2v_lma_lora"

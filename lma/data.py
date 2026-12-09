@@ -5,7 +5,7 @@
 Each sample in a ``.tar`` shard holds one ``.pt`` file with a dict::
 
     {
-        "latents": Tensor[C, T, H, W],      # VAE latents of the clip, in the backbone's latent space
+        "latents": Tensor[C, T, H, W],      # latents as fed to the backbone's transformer
         "x0_pred": Tensor[C, T, H, W],      # optional (Stage I-B): one-step clean prediction of the backbone
         "x0_timestep": scalar Tensor,       # optional (Stage I-B): its noise level (0 = clean)
     }
@@ -49,7 +49,7 @@ class LatentClipDataset:
             clip_length: number of latent frames per training clip (``clip_length - 1`` pairs).
             latent_key: file extension of the per-sample payload inside the shards.
             with_x0: also return ``x0`` / ``x0_t`` (Stage I-B).
-            scale: multiplier applied to ``latents`` and ``x0_pred`` (e.g. a VAE scaling factor).
+            scale: multiplier applied to ``latents`` and ``x0_pred`` if they are stored in another space.
             shuffle: shuffle buffer size in samples.
         """
         self.clip_length = clip_length

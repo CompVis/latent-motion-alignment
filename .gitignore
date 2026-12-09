@@ -6,3 +6,4 @@ wandb/
 *.pt
 *.safetensors
 .ipynb_checkpoints/
+*.egg-info/
