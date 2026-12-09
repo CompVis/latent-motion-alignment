@@ -1,6 +1,6 @@
 # Latent Motion Alignment for Video Diffusion
 
-[![Project Page](https://img.shields.io/badge/Project-Page-blue)](https://compvis.github.io/latent-motion-alignment)
+[![NeurIPS 2026](https://img.shields.io/badge/NeurIPS-2026-6f42c1)](https://neurips.cc/Conferences/2026)
 [![arXiv](https://img.shields.io/badge/arXiv-TBD-b31b1b)](#)
 [![Weights](https://img.shields.io/badge/HuggingFace-Weights-orange)](https://huggingface.co/CompVis/latent-motion-alignment)
 
@@ -167,7 +167,7 @@ Preprocess your videos with the trainer's own tools, fill in the paths in [`stag
 
 ### CogVideoX
 
-[`stage2/cogvideox`](stage2/cogvideox) fine-tunes CogVideoX-5B-I2V with `diffusers` (LoRA rank 128, 8.5k steps, `λ_align = 4`). Image conditioning is dropped for half of the samples, so one LoRA serves both text-to-video and text+image-to-video.
+[`stage2/cogvideox`](stage2/cogvideox) fine-tunes CogVideoX-5B-I2V with `diffusers` (LoRA rank 128, 8.5k steps at a global batch size of 32, i.e. 32 GPUs × 1 clip, `λ_align = 4`). Image conditioning is dropped for half of the samples, so one LoRA serves both text-to-video and text+image-to-video.
 
 ```bash
 pip install -e ".[cogvideox]"
