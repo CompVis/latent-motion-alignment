@@ -35,10 +35,13 @@ All weights are on [Hugging Face](https://huggingface.co/CompVis/latent-motion-a
 
 | File | Content |
 |------|---------|
+| `lora_ltx2_19b_dev.safetensors` | LTX-2 (19B, dev) fine-tuned with MoTA on general video (LoRA, rank 256); text-to-video and text+image-to-video |
 | `lora_cogvideox_5b_i2v.safetensors` | CogVideoX-5B-I2V fine-tuned with MoTA on general video (LoRA, rank 128); text-to-video and text+image-to-video |
 | `motion_encoder_ltx2.safetensors` | frozen motion encoder for MoTA on LTX-2 (Stage I-B, noise-level conditioned) |
 | `motion_encoder_cogvideox.safetensors` | frozen motion encoder for MoTA on CogVideoX |
 | `motion_tokenizer_{ltx2,cogvideox}.safetensors` | the same encoders together with their transition decoders |
+
+The LTX-2 LoRA is in the format of the LTX-2 trainer and loads into the official [LTX-2 inference pipelines](https://github.com/Lightricks/LTX-2/tree/main/packages/ltx-pipelines) with `--lora lora_ltx2_19b_dev.safetensors` on top of the LTX-2 19B dev checkpoint. Paper sampling settings: 89 frames at 768×448 and 25 fps, 30 steps, guidance 4, STG scale 1 on block 29, the start frame as image conditioning for text+image-to-video.
 
 Sample from the fine-tuned CogVideoX model (see [Stage II](#cogvideox) for setup):
 
