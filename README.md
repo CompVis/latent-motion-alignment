@@ -47,6 +47,8 @@ python stage2/cogvideox/sample.py --lora CompVis/latent-motion-alignment/lora_co
   --prompt "A skateboarder performs a kickflip down a flight of stairs." [--image first_frame.png]
 ```
 
+The defaults (30 steps, guidance 6, 49 frames at 480×720, 12 fps) are the paper's sampling settings. Add `--vae_tiling` or `--cpu_offload` if you run out of GPU memory; tiling decodes slightly different pixels.
+
 ### 🔥 Torch Hub
 
 ```python
