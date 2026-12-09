@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: Copyright 2026 Nick Stracke et al., CompVis @ LMU Munich
-"""Stage II: motion alignment loss for fine-tuning a video diffusion backbone.
+"""Stage II: MoTA (Motion Token Alignment) loss for fine-tuning a video diffusion backbone.
 
 The frozen Stage I-B encoder maps adjacent frame pairs of the backbone's one-step clean-latent
 prediction to motion tokens and compares them with the tokens of the clean video:
@@ -9,7 +9,7 @@ prediction to motion tokens and compares them with the tokens of the clean video
 
 Typical use inside a backbone training step (velocity prediction, ``z = (1 - tau) eps + tau x``)::
 
-    align = MotionAlignmentLoss(encoder)                 # frozen, eval mode
+    align = MoTALoss(encoder)                 # frozen, eval mode
     x_pred = z + (1 - tau) * v_pred                      # one-step clean prediction
     loss = loss_video + 8.0 * align(x_pred, x, t_x0=sigma).mean()
 
@@ -23,10 +23,10 @@ from einops import rearrange
 from jaxtyping import Float
 from torch import nn
 
-from lma.model import MotionEncoder
+from mota.model import MotionEncoder
 
 
-class MotionAlignmentLoss(nn.Module):
+class MoTALoss(nn.Module):
     def __init__(self, encoder: MotionEncoder, distance: Literal["l2", "l1", "cos"] = "l2"):
         super().__init__()
         self.encoder = encoder.eval().requires_grad_(False)

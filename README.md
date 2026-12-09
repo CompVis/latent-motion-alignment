@@ -15,10 +15,10 @@
 </p>
 
 <p align="center">
-  <img src="docs/static/images/teaser.png" alt="Latent Motion Alignment teaser figure">
+  <img src="docs/static/images/teaser.png" alt="MoTA teaser figure">
 </p>
 
-Video diffusion models often fail in precisely the dimension that distinguishes videos from images: motion. Standard reconstruction and flow-matching objectives in pixel or VAE-latent space are dominated by appearance, so visually similar clips can be treated as close even when their underlying dynamics differ. **Latent Motion Alignment** is a training-time objective that compares predicted and ground-truth videos in a learned motion space. The motion encoder is used only during training and adds no inference-time cost.
+Video diffusion models often fail in precisely the dimension that distinguishes videos from images: motion. Standard reconstruction and flow-matching objectives in pixel or VAE-latent space are dominated by appearance, so visually similar clips can be treated as close even when their underlying dynamics differ. We introduce **MoTA (Motion Token Alignment)**, a training-time loss that compares predicted and ground-truth videos in a learned motion space. The motion encoder is used only during training and adds no inference-time cost.
 
 ## ✨ Highlights
 
@@ -29,20 +29,38 @@ Video diffusion models often fail in precisely the dimension that distinguishes 
 
 ## 🚀 Usage
 
-### 🔥 Torch Hub
+### 📦 Released Weights
 
 > **Note:** weights are not uploaded yet.
+
+All weights are on [Hugging Face](https://huggingface.co/CompVis/latent-motion-alignment):
+
+| File | Content |
+|------|---------|
+| `lora_cogvideox_5b_i2v.safetensors` | CogVideoX-5B-I2V fine-tuned with MoTA on general video (LoRA, rank 128); text-to-video and text+image-to-video |
+| `motion_encoder_ltx2.safetensors` | frozen motion encoder for MoTA on LTX-2 (Stage I-B, noise-level conditioned) |
+| `motion_encoder_cogvideox.safetensors` | frozen motion encoder for MoTA on CogVideoX |
+| `motion_tokenizer_{ltx2,cogvideox}.safetensors` | the same encoders together with their transition decoders |
+
+Sample from the fine-tuned CogVideoX model (see [Stage II](#cogvideox) for setup):
+
+```bash
+python stage2/cogvideox/sample.py --lora CompVis/latent-motion-alignment/lora_cogvideox_5b_i2v.safetensors \
+  --prompt "A skateboarder performs a kickflip down a flight of stairs." [--image first_frame.png]
+```
+
+### 🔥 Torch Hub
 
 ```python
 import torch
 
 repo = "CompVis/latent-motion-alignment"
 
-# Frozen motion encoder for the alignment loss
-encoder = torch.hub.load(repo, "lma_motion_encoder", backbone="ltx2")  # or "cogvideox"
+# Frozen motion encoder for the MoTA loss
+encoder = torch.hub.load(repo, "motion_encoder", backbone="ltx2")  # or "cogvideox"
 
 # Encoder + transition decoder, e.g. to re-generate a clip from its motion tokens
-tokenizer = torch.hub.load(repo, "lma_motion_tokenizer", backbone="ltx2")
+tokenizer = torch.hub.load(repo, "motion_tokenizer", backbone="ltx2")
 ```
 
 All models take channel-last latent videos `[B, T, H, W, C]` in the latent space of the respective backbone and return one token per adjacent frame pair, `[B, T - 1, 128]`:
@@ -64,16 +82,16 @@ tokens = encoder(x, t_x0=torch.zeros(len(x)))  # [B, T - 1, 128]
 tokens = encoder.encode_long_video(x, t_x0=torch.zeros(len(x)), pairs_per_chunk=8)
 ```
 
-Local checkpoints load with `lma.load_motion_encoder(path, backbone)`.
+Local checkpoints load with `mota.load_motion_encoder(path, backbone)`.
 
-### 🎯 Motion Alignment Loss
+### 🎯 MoTA Loss
 
-[`lma/loss.py`](lma/loss.py) wraps the frozen encoder. Inside the training step of a flow-matching video model (`z = (1 - τ) ε + τ x`, velocity prediction):
+[`mota/loss.py`](mota/loss.py) wraps the frozen encoder. Inside the training step of a flow-matching video model (`z = (1 - τ) ε + τ x`, velocity prediction):
 
 ```python
-from lma import MotionAlignmentLoss
+from mota import MoTALoss
 
-align = MotionAlignmentLoss(encoder)          # frozen, stays in eval mode
+align = MoTALoss(encoder)                     # frozen, stays in eval mode
 
 v_pred = backbone(z, tau, ...)
 x_pred = z + (1 - tau) * v_pred               # one-step clean-latent prediction
@@ -90,8 +108,8 @@ Gradients only flow into the prediction; the clean target tokens are computed wi
 git clone https://github.com/CompVis/latent-motion-alignment.git
 cd latent-motion-alignment
 
-conda create -n lma python=3.11 -y
-conda activate lma
+conda create -n mota python=3.11 -y
+conda activate mota
 pip install -e ".[train]"            # Stage I; add ",cogvideox" for the CogVideoX Stage II scripts
 ```
 
@@ -134,20 +152,20 @@ Training can be resumed with `--load_checkpoint`. All arguments in [`scripts/tra
 
 ## 🎬 Fine-tuning Video Diffusion Models (Stage II)
 
-Both integrations train a LoRA on mixed text-to-video and text+image-to-video data (the first frame is used as conditioning for half of the samples) with the frozen motion encoder.
+Both integrations train a LoRA on mixed text-to-video and text+image-to-video data (the first frame is used as conditioning for half of the samples) with the MoTA loss and the frozen motion encoder.
 
 ### LTX-2
 
-[`stage2/ltx2/motion_alignment`](stage2/ltx2/motion_alignment) is a training strategy for the official [LTX-2 trainer](https://github.com/Lightricks/LTX-2/tree/main/packages/ltx-trainer). It extends the trainer's `flexible` strategy (data, conditioning, LoRA, validation and checkpointing are unchanged) with the motion alignment loss. Install it by copying the folder into the trainer, which registers strategies automatically:
+[`stage2/ltx2/mota`](stage2/ltx2/mota) is a training strategy for the official [LTX-2 trainer](https://github.com/Lightricks/LTX-2/tree/main/packages/ltx-trainer). It extends the trainer's `flexible` strategy (data, conditioning, LoRA, validation and checkpointing are unchanged) with the MoTA loss. Install it by copying the folder into the trainer, which registers strategies automatically:
 
 ```bash
 git clone https://github.com/Lightricks/LTX-2.git && cd LTX-2 && uv sync
 uv pip install -e /path/to/latent-motion-alignment
-cp -r /path/to/latent-motion-alignment/stage2/ltx2/motion_alignment \
+cp -r /path/to/latent-motion-alignment/stage2/ltx2/mota \
   packages/ltx-trainer/src/ltx_trainer/training_strategies/
 ```
 
-Preprocess your videos with the trainer's own tools, fill in the paths in [`stage2/ltx2/ti2v_lma_lora.yaml`](stage2/ltx2/ti2v_lma_lora.yaml) (LoRA rank 256, 15k steps, `λ_align = 8`, loss weighted by `1 - σ`), and train as described in the LTX-2 trainer docs with that config. The resulting LoRA is used with the standard LTX-2 inference pipelines. We used the LTX-2 (19B, dev) checkpoint; the motion encoder is trained on its VAE latents.
+Preprocess your videos with the trainer's own tools, fill in the paths in [`stage2/ltx2/ti2v_mota_lora.yaml`](stage2/ltx2/ti2v_mota_lora.yaml) (LoRA rank 256, 15k steps, `λ_align = 8`, loss weighted by `1 - σ`), and train as described in the LTX-2 trainer docs with that config. The resulting LoRA is used with the standard LTX-2 inference pipelines. We used the LTX-2 (19B, dev) checkpoint; the motion encoder is trained on its VAE latents.
 
 ### CogVideoX
 
@@ -159,23 +177,23 @@ pip install -e ".[cogvideox]"
 # 1. latents + prompt embeddings (49 frames at 12 fps, 480x720)
 python stage2/cogvideox/prepare_latents.py --index videos.csv --output "data/cogvideox/shard-%06d.tar"
 
-# 2. LoRA training with the motion alignment loss
+# 2. LoRA training with the MoTA loss
 accelerate launch stage2/cogvideox/train_lora.py \
   --train_shards "data/cogvideox/*.tar" \
   --motion_encoder /path/to/motion_encoder_cogvideox.safetensors \
-  --gradient_checkpointing --output_dir outputs/cogvideox_lma_lora
+  --gradient_checkpointing --output_dir outputs/cogvideox_mota_lora
 
 # 3. sampling: with --image for text+image-to-video, without for text-to-video
-python stage2/cogvideox/sample.py --lora outputs/cogvideox_lma_lora \
+python stage2/cogvideox/sample.py --lora outputs/cogvideox_mota_lora \
   --prompt "A skateboarder performs a kickflip down a flight of stairs." [--image first_frame.png]
 ```
 
 ## 🗂️ Repository Layout
 
 ```text
-lma/
+mota/
   model.py     # motion encoder, transition decoder, Stage I objective, presets, checkpoint loading
-  loss.py      # motion alignment loss (Stage II)
+  loss.py      # MoTA loss (Stage II)
   layers.py    # transformer building blocks (axial RoPE, AdaRMSNorm, ...)
   data.py      # webdataset loader for pre-encoded latents
 
@@ -183,7 +201,7 @@ scripts/
   train.py     # Stage I-A / I-B training
 
 stage2/
-  ltx2/        # motion_alignment strategy for the LTX-2 trainer + config
+  ltx2/        # MoTA strategy for the LTX-2 trainer + config
   cogvideox/   # latent preprocessing, LoRA training and sampling for CogVideoX-5B-I2V
 
 hubconf.py     # Torch Hub entry points
@@ -208,10 +226,10 @@ The code is released under the [MIT License](LICENSE), except [`stage2/cogvideox
 If you find this code or model useful, please cite:
 
 ```bibtex
-@article{stracke2026latentmotionalignment,
-  title   = {Latent Motion Alignment for Video Diffusion},
-  author  = {Stracke, Nick and Bauer, Kolja and Ommer, Bj{\"o}rn},
-  journal = {arXiv preprint},
-  year    = {2026}
+@inproceedings{stracke2026mota,
+  title     = {Latent Motion Alignment for Video Diffusion},
+  author    = {Stracke, Nick and Bauer, Kolja and Ommer, Bj{\"o}rn},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year      = {2026}
 }
 ```

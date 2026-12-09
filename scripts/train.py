@@ -23,8 +23,8 @@ import torch.distributed as dist
 from torch.nn.parallel import DistributedDataParallel as DDP
 from tqdm.auto import tqdm
 
-from lma.data import LatentClipDataset, make_loader
-from lma.model import MotionTokenizer, build_motion_tokenizer
+from mota.data import LatentClipDataset, make_loader
+from mota.model import MotionTokenizer, build_motion_tokenizer
 
 
 @torch.no_grad()
@@ -108,7 +108,7 @@ def train(
         import wandb
 
         wandb.init(
-            project="latent-motion-alignment",
+            project="mota",
             config=train_params | {"global_batch_size": local_batch_size * world_size},
             dir=out_dir,
         )

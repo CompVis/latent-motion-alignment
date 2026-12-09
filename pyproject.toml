@@ -3,9 +3,9 @@ requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "lma"
+name = "mota"
 version = "0.1.0"
-description = "Latent Motion Alignment for Video Diffusion: motion tokenizer and motion alignment loss"
+description = "MoTA (Motion Token Alignment) for video diffusion: motion tokenizer and alignment loss"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
@@ -31,7 +31,7 @@ Homepage = "https://compvis.github.io/latent-motion-alignment"
 Repository = "https://github.com/CompVis/latent-motion-alignment"
 
 [tool.setuptools]
-packages = ["lma"]
+packages = ["mota"]
 
 [tool.ruff]
 line-length = 120

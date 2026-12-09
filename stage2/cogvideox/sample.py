@@ -7,6 +7,9 @@ The LoRA is trained with image-conditioning dropout, so a single checkpoint does
 (text-to-video), exactly as during training.
 
     python stage2/cogvideox/sample.py --lora path/to/lora --prompt "..." [--image first_frame.png]
+
+``--lora`` is a local directory or file, or ``<hf_repo_id>/<file>`` on the Hugging Face Hub, e.g. the released
+``CompVis/latent-motion-alignment/lora_cogvideox_5b_i2v.safetensors``.
 """
 
 import argparse
@@ -29,12 +32,22 @@ def zero_image_latents(pipe: CogVideoXImageToVideoPipeline):
     pipe.prepare_latents = wrapped
 
 
+def resolve_lora(lora: str) -> str:
+    """Local path, or ``<hf_repo_id>/<file>`` downloaded from the Hugging Face Hub."""
+    if Path(lora).exists():
+        return lora
+    from huggingface_hub import hf_hub_download
+
+    org, repo, filename = lora.split("/", 2)
+    return hf_hub_download(f"{org}/{repo}", filename)
+
+
 def main(args):
     pipe = CogVideoXImageToVideoPipeline.from_pretrained(args.pretrained_model, torch_dtype=torch.bfloat16)
     pipe.scheduler = CogVideoXDPMScheduler.from_config(pipe.scheduler.config)
     if args.lora:
-        pipe.load_lora_weights(args.lora, adapter_name="lma")
-        pipe.set_adapters(["lma"], [args.lora_scale])
+        pipe.load_lora_weights(resolve_lora(args.lora), adapter_name="mota")
+        pipe.set_adapters(["mota"], [args.lora_scale])
     if args.cpu_offload:
         pipe.enable_model_cpu_offload()
     else:
@@ -69,7 +82,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--prompt", required=True)
     p.add_argument("--image", default=None, help="first frame; omit for text-to-video")
-    p.add_argument("--lora", default=None, help="directory or .safetensors file with the Stage II LoRA")
+    p.add_argument("--lora", default=None, help="Stage II LoRA: local directory/file or <hf_repo_id>/<file>")
     p.add_argument("--lora_scale", type=float, default=1.0)
     p.add_argument("--pretrained_model", default="zai-org/CogVideoX-5b-I2V")
     p.add_argument("--negative_prompt", default="worst quality, inconsistent motion, blurry, jittery, distorted")

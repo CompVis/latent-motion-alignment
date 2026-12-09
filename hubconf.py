@@ -4,7 +4,6 @@ from typing import Literal
 
 dependencies = ["einops", "huggingface_hub", "jaxtyping", "safetensors", "torch"]
 
-# TODO: upload weights and fill in file names.
 _HF_REPO_ID = "CompVis/latent-motion-alignment"
 _MODEL_FILES = {
     ("encoder", "ltx2"): "motion_encoder_ltx2.safetensors",
@@ -22,9 +21,9 @@ def _load_state_dict(kind: str, backbone: str) -> dict:
     return load_file(hf_hub_download(_HF_REPO_ID, _MODEL_FILES[(kind, backbone)], cache_dir=get_dir()))
 
 
-def lma_motion_encoder(backbone: Literal["ltx2", "cogvideox"] = "ltx2", pretrained: bool = True):
-    """Frozen motion encoder for the motion alignment loss (see the README for its input)."""
-    from lma.model import build_motion_encoder
+def motion_encoder(backbone: Literal["ltx2", "cogvideox"] = "ltx2", pretrained: bool = True):
+    """Frozen motion encoder for the MoTA (Motion Token Alignment) loss (see the README for its input)."""
+    from mota.model import build_motion_encoder
 
     model = build_motion_encoder(backbone)
     if pretrained:
@@ -32,9 +31,9 @@ def lma_motion_encoder(backbone: Literal["ltx2", "cogvideox"] = "ltx2", pretrain
     return model.eval().requires_grad_(False)
 
 
-def lma_motion_tokenizer(backbone: Literal["ltx2", "cogvideox"] = "ltx2", pretrained: bool = True, **kwargs):
+def motion_tokenizer(backbone: Literal["ltx2", "cogvideox"] = "ltx2", pretrained: bool = True, **kwargs):
     """Motion encoder + transition decoder, e.g. for reconstructing clips from motion tokens."""
-    from lma.model import BACKBONES, build_motion_tokenizer
+    from mota.model import BACKBONES, build_motion_tokenizer
 
     model = build_motion_tokenizer(backbone, x0_cond=BACKBONES[backbone]["encoder_x0_cond"], **kwargs)
     if pretrained:

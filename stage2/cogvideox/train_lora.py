@@ -15,8 +15,8 @@
 #
 # Modified in 2026 by Nick Stracke et al. (CompVis @ LMU Munich): condensed from diffusers'
 # examples/cogvideo/train_cogvideox_image_to_video_lora.py to train on precomputed latent shards
-# with mixed text/image-to-video conditioning and the motion alignment loss (Stage II).
-"""Stage II for CogVideoX: LoRA fine-tuning of CogVideoX-5B-I2V with the motion alignment loss.
+# with mixed text/image-to-video conditioning and the MoTA loss (Stage II).
+"""Stage II for CogVideoX: LoRA fine-tuning of CogVideoX-5B-I2V with the MoTA (Motion Token Alignment) loss.
 
 Each training sample is a precomputed latent clip (see ``prepare_latents.py``). The first latent
 frame is used as image conditioning, dropped (zeroed) with probability ``--image_dropout`` so the
@@ -52,7 +52,7 @@ from einops import rearrange
 from peft import LoraConfig, get_peft_model_state_dict
 from torch.utils.checkpoint import checkpoint
 
-from lma import MotionAlignmentLoss, load_motion_encoder
+from mota import MoTALoss, load_motion_encoder
 
 logger = get_logger(__name__)
 
@@ -61,9 +61,9 @@ def parse_args():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--pretrained_model", default="zai-org/CogVideoX-5b-I2V")
     p.add_argument("--train_shards", nargs="+", required=True, help="Latent shard globs, e.g. 'data/*.tar'.")
-    p.add_argument("--output_dir", default="outputs/cogvideox_lma_lora")
+    p.add_argument("--output_dir", default="outputs/cogvideox_mota_lora")
     p.add_argument("--motion_encoder", required=True, help="CogVideoX motion encoder (.safetensors).")
-    p.add_argument("--motion_loss_weight", type=float, default=4.0)
+    p.add_argument("--mota_weight", type=float, default=4.0)
     p.add_argument("--motion_pairs_per_chunk", type=int, default=2, help="Pairs per checkpointed encoder call.")
     p.add_argument("--image_dropout", type=float, default=0.5, help="Probability of zero image conditioning.")
     p.add_argument("--height", type=int, default=480)
@@ -152,7 +152,7 @@ def x0_from_velocity(v_pred, z, timesteps, alphas_cumprod):
     return alpha.sqrt() * z - (1 - alpha).sqrt() * v_pred
 
 
-def motion_alignment_loss(align: MotionAlignmentLoss, x_pred, x_clean, pairs_per_chunk: int) -> torch.Tensor:
+def chunked_mota_loss(align: MoTALoss, x_pred, x_clean, pairs_per_chunk: int) -> torch.Tensor:
     """Pairwise alignment loss over all ``T - 1`` latent pairs, recomputing each chunk in backward."""
     x_pred = rearrange(x_pred, "b f c h w -> b f h w c")
     x_clean = rearrange(x_clean, "b f c h w -> b f h w c")
@@ -212,9 +212,9 @@ def main(args):
     transformer.to(device)
 
     align = None
-    if args.motion_loss_weight > 0:
+    if args.mota_weight > 0:
         encoder = load_motion_encoder(args.motion_encoder, backbone="cogvideox")
-        align = MotionAlignmentLoss(encoder.to(device, dtype=weight_dtype))
+        align = MoTALoss(encoder.to(device, dtype=weight_dtype))
 
     params = [p for p in transformer.parameters() if p.requires_grad]
     optimizer = torch.optim.AdamW(
@@ -236,7 +236,7 @@ def main(args):
     transformer, optimizer, lr_scheduler = accelerator.prepare(transformer, optimizer, lr_scheduler)
     model_config = accelerator.unwrap_model(transformer).config
     if accelerator.is_main_process and args.report_to:
-        accelerator.init_trackers("cogvideox-lma", config=vars(args))
+        accelerator.init_trackers("cogvideox-mota", config=vars(args))
 
     def save_lora(path: Path):
         model = accelerator.unwrap_model(transformer)
@@ -272,11 +272,11 @@ def main(args):
             v_target = scheduler.get_velocity(video, noise, timesteps)
             diffusion_loss = F.mse_loss(v_pred.float(), v_target.float())
 
-            motion_loss = torch.zeros((), device=device)
+            mota_loss = torch.zeros((), device=device)
             if align is not None:
                 x_pred = x0_from_velocity(v_pred, z, timesteps, alphas_cumprod).to(weight_dtype)
-                motion_loss = motion_alignment_loss(align, x_pred, video, args.motion_pairs_per_chunk)
-            loss = diffusion_loss + args.motion_loss_weight * motion_loss
+                mota_loss = chunked_mota_loss(align, x_pred, video, args.motion_pairs_per_chunk)
+            loss = diffusion_loss + args.mota_weight * mota_loss
 
             accelerator.backward(loss)
             if accelerator.sync_gradients:
@@ -290,7 +290,7 @@ def main(args):
             logs = {
                 "loss": loss.detach().item(),
                 "diffusion_loss": diffusion_loss.detach().item(),
-                "motion_loss": motion_loss.detach().item(),
+                "mota_loss": mota_loss.detach().item(),
                 "lr": lr_scheduler.get_last_lr()[0],
             }
             accelerator.log(logs, step=global_step)

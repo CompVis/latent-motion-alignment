@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: Copyright 2026 Nick Stracke et al., CompVis @ LMU Munich
-from lma.loss import MotionAlignmentLoss
-from lma.model import (
+from mota.loss import MoTALoss
+from mota.model import (
     MotionEncoder,
     MotionTokenizer,
     TransitionDecoder,
@@ -11,7 +11,7 @@ from lma.model import (
 )
 
 __all__ = [
-    "MotionAlignmentLoss",
+    "MoTALoss",
     "MotionEncoder",
     "MotionTokenizer",
     "TransitionDecoder",

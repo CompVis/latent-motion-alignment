@@ -1,15 +1,15 @@
-# Stage II on LTX-2: text/image-to-video LoRA fine-tuning with the motion alignment loss.
+# Stage II on LTX-2: text/image-to-video LoRA fine-tuning with the MoTA (Motion Token Alignment) loss.
 # Adapted from configs/i2v_lora.yaml of the LTX-2 trainer (Apache-2.0); see the upstream config
 # and docs/configuration-reference.md for every field. Paths marked "path/to" must be filled in.
 
 training_strategy:
-  name: "motion_alignment"
+  name: "mota"
 
-  # --- motion alignment (this repository) ---
+  # --- MoTA (this repository) ---
   motion_encoder_path: "path/to/motion_encoder_ltx2.safetensors"
-  motion_loss_weight: 8.0
-  motion_loss_sigma_weighting: true
-  motion_loss_distance: "l2"
+  mota_weight: 8.0
+  mota_sigma_weighting: true
+  mota_distance: "l2"
 
   # --- everything below is the upstream `flexible` strategy ---
   model:
@@ -88,7 +88,7 @@ checkpoints:
 
 wandb:
   enabled: false
-  project: "ltx-2-lma"
+  project: "ltx-2-mota"
 
 seed: 42
-output_dir: "outputs/ltx2_ti2v_lma_lora"
+output_dir: "outputs/ltx2_ti2v_mota_lora"

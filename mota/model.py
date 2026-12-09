@@ -19,7 +19,7 @@ from einops import rearrange, repeat
 from jaxtyping import Float
 from torch import nn
 
-from lma.layers import (
+from mota.layers import (
     MappingSpec,
     SimpleProj,
     TimeEmbedding,
