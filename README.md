@@ -31,8 +31,6 @@ Video diffusion models often fail in precisely the dimension that distinguishes 
 
 ### 📦 Released Weights
 
-> **Note:** weights are not uploaded yet.
-
 All weights are on [Hugging Face](https://huggingface.co/CompVis/latent-motion-alignment):
 
 | File | Content |
