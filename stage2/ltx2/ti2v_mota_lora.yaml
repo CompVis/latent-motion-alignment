@@ -8,7 +8,7 @@ training_strategy:
   # --- MoTA (this repository) ---
   motion_encoder_path: "path/to/motion_encoder_ltx2.safetensors"
   mota_weight: 8.0
-  mota_sigma_weighting: true
+  mota_sigma_weighting: false  # the paper model is trained without (1 - sigma) weighting
   mota_distance: "l2"
 
   # --- everything below is the upstream `flexible` strategy ---

@@ -10,8 +10,8 @@ unchanged from :class:`FlexibleStrategy`. Per training sample, the strategy
    (``z = (1 - sigma) x + sigma eps``, so ``x = z - sigma (eps - x)`` and ``x_pred = z - sigma v``,
    with the per-token sigma, which is 0 for clean conditioning tokens),
 2. encodes adjacent latent-frame pairs of both with the frozen Stage I-B motion encoder, and
-3. adds ``mota_weight * (1 - sigma) * mean_pairs || E(x_pred; sigma) - E(x; 0) ||^2``
-   to the flow matching loss.
+3. adds ``mota_weight * mean_pairs || E(x_pred; sigma) - E(x; 0) ||^2`` to the flow matching loss
+   (optionally weighted by ``1 - sigma`` via ``mota_sigma_weighting``; the paper model was trained without it).
 """
 
 from typing import Any, Literal
@@ -38,8 +38,9 @@ class MoTAStrategyConfig(FlexibleStrategyConfig):
     )
     mota_weight: float = Field(default=8.0, ge=0.0, description="lambda_align.")
     mota_sigma_weighting: bool = Field(
-        default=True,
-        description="Weight each sample's motion loss by (1 - sigma), emphasizing low-noise steps.",
+        default=False,
+        description="Weight each sample's motion loss by (1 - sigma), emphasizing low-noise steps. "
+        "Off for the paper model.",
     )
     mota_distance: Literal["l2", "l1", "cos"] = Field(default="l2")
 

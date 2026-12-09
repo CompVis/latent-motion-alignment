@@ -165,7 +165,7 @@ cp -r /path/to/latent-motion-alignment/stage2/ltx2/mota \
   packages/ltx-trainer/src/ltx_trainer/training_strategies/
 ```
 
-Preprocess your videos with the trainer's own tools, fill in the paths in [`stage2/ltx2/ti2v_mota_lora.yaml`](stage2/ltx2/ti2v_mota_lora.yaml) (LoRA rank 256, 15k steps, `λ_align = 8`, loss weighted by `1 - σ`), and train as described in the LTX-2 trainer docs with that config. The resulting LoRA is used with the standard LTX-2 inference pipelines. We used the LTX-2 (19B, dev) checkpoint; the motion encoder is trained on its VAE latents.
+Preprocess your videos with the trainer's own tools, fill in the paths in [`stage2/ltx2/ti2v_mota_lora.yaml`](stage2/ltx2/ti2v_mota_lora.yaml) (LoRA rank 256, 15k steps at a global batch size of 32, `λ_align = 8`), and train as described in the LTX-2 trainer docs with that config. The resulting LoRA is used with the standard LTX-2 inference pipelines. We used the LTX-2 (19B, dev) checkpoint; the motion encoder is trained on its VAE latents.
 
 ### CogVideoX
 
