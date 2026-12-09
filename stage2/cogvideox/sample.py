@@ -18,18 +18,29 @@ from pathlib import Path
 import torch
 from diffusers import CogVideoXDPMScheduler, CogVideoXImageToVideoPipeline
 from diffusers.utils import export_to_video, load_image
+from diffusers.utils.torch_utils import randn_tensor
 from PIL import Image
 
 
 def zero_image_latents(pipe: CogVideoXImageToVideoPipeline):
-    """Make the pipeline condition on all-zero image latents (text-to-video)."""
-    prepare_latents = pipe.prepare_latents
+    """Text-to-video: condition on all-zero image latents, as with image dropout during training.
 
-    def wrapped(*args, **kwargs):
-        latents, image_latents = prepare_latents(*args, **kwargs)
-        return latents, torch.zeros_like(image_latents)
+    The placeholder image is never encoded, so the seeded generator only draws the initial noise (as in the
+    paper's sampler, which passed no image for text-to-video).
+    """
+    def zero_image(image, batch_size=1, num_channels_latents=16, num_frames=13, height=60, width=90,
+                   dtype=None, device=None, generator=None, latents=None):
+        if latents is None:
+            num_latent_frames = (num_frames - 1) // pipe.vae_scale_factor_temporal + 1
+            shape = (batch_size, num_latent_frames, num_channels_latents,
+                     height // pipe.vae_scale_factor_spatial, width // pipe.vae_scale_factor_spatial)
+            latents = randn_tensor(shape, generator=generator, device=device, dtype=dtype)
+        latents = latents.to(device) * pipe.scheduler.init_noise_sigma
+        return latents, torch.zeros_like(latents)
 
-    pipe.prepare_latents = wrapped
+    if pipe.transformer.config.patch_size_t is not None:  # CogVideoX 1.5 pads latent frames; not supported here
+        raise NotImplementedError("Text-to-video sampling is implemented for CogVideoX-5B-I2V (patch_size_t=None).")
+    pipe.prepare_latents = zero_image
 
 
 def resolve_lora(lora: str) -> str:
@@ -52,13 +63,14 @@ def main(args):
         pipe.enable_model_cpu_offload()
     else:
         pipe.to("cuda")
-    pipe.vae.enable_slicing()
-    pipe.vae.enable_tiling()
+    if args.vae_tiling:  # saves memory, but decodes slightly different pixels than the paper's sampler
+        pipe.vae.enable_slicing()
+        pipe.vae.enable_tiling()
 
     if args.image:
         image = load_image(args.image)
     else:
-        image = Image.new("RGB", (args.width, args.height))  # placeholder; its latents are replaced by zeros
+        image = Image.new("RGB", (args.width, args.height))  # placeholder; never encoded
         zero_image_latents(pipe)
 
     frames = pipe(
@@ -94,5 +106,6 @@ if __name__ == "__main__":
     p.add_argument("--guidance_scale", type=float, default=6.0)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--cpu_offload", action="store_true")
+    p.add_argument("--vae_tiling", action="store_true", help="VAE slicing + tiling to reduce decoder memory")
     p.add_argument("--output", default="outputs/sample.mp4")
     main(p.parse_args())

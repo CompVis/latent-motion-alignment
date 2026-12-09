@@ -81,7 +81,7 @@ class MotionEncoder(nn.Module):
             return None
         if t_x0 is None:
             raise ValueError("This encoder is noise-level conditioned; pass t_x0 (use zeros for clean latents).")
-        t_x0 = t_x0.float()
+        t_x0 = t_x0.to(self.flow_time_in_proj.weight.dtype)
         if t_x0.ndim == 1:
             t_x0 = repeat(t_x0, "b -> b k", k=num_pairs)
         t = rearrange(t_x0, "b k -> (b k)")
